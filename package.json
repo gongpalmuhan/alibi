@@ -6,7 +6,8 @@
     "dev:api": "pnpm --filter @alibi/api run dev",
     "dev:web": "pnpm --filter @alibi/web run dev",
     "build": "pnpm --filter @alibi/shared run typecheck && pnpm --filter @alibi/api run typecheck && pnpm --filter @alibi/web run build",
-    "test": "pnpm --filter @alibi/api run test"
+    "test": "pnpm --filter @alibi/api run test",
+    "check:bundle": "node scripts/check-web-bundle.mjs"
   },
   "dependencies": {
     "@neon/config": "^1.9.1",
