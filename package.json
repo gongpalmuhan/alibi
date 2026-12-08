@@ -3,7 +3,9 @@
   "private": true,
   "packageManager": "pnpm@10.23.0",
   "scripts": {
-    "build": "pnpm --filter @alibi/shared run typecheck && pnpm --filter @alibi/api run typecheck",
+    "dev:api": "pnpm --filter @alibi/api run dev",
+    "dev:web": "pnpm --filter @alibi/web run dev",
+    "build": "pnpm --filter @alibi/shared run typecheck && pnpm --filter @alibi/api run typecheck && pnpm --filter @alibi/web run build",
     "test": "pnpm --filter @alibi/api run test"
   },
   "dependencies": {
