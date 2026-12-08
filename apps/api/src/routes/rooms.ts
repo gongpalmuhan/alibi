@@ -11,6 +11,7 @@ import {
 import { Router } from "express";
 
 import { ApiError } from "../lib/errors";
+import { publishRoomChanged } from "../lib/roomEvents";
 import {
   assignCharacters,
   castVote,
@@ -119,6 +120,7 @@ roomsRouter.post("/:code/generation/retry", async (request, response, next) => {
       code,
       requiredHostTokenFrom(request.get("x-host-token") ?? undefined),
     );
+    publishRoomChanged(code);
     response.status(202).json(result);
   } catch (error) {
     next(error);
@@ -134,6 +136,7 @@ roomsRouter.post("/:code/scenario", async (request, response, next) => {
       input,
       requiredHostTokenFrom(request.get("x-host-token") ?? undefined),
     );
+    publishRoomChanged(code);
     response.json(snapshot);
   } catch (error) {
     next(error);
@@ -145,6 +148,7 @@ roomsRouter.post("/:code/players", async (request, response, next) => {
     const code = roomCodeFrom(request.params.code);
     const input = parseOrThrow(JoinRoomInputSchema.safeParse(request.body));
     const result = await joinRoom(code, input);
+    publishRoomChanged(code);
 
     response.status(201).json(result);
   } catch (error) {
@@ -160,6 +164,7 @@ roomsRouter.post("/:code/assignments", async (request, response, next) => {
       requiredHostTokenFrom(request.get("x-host-token") ?? undefined),
       optionalPlayerTokenFrom(request.get("authorization") ?? undefined),
     );
+    publishRoomChanged(code);
 
     response.json(snapshot);
   } catch (error) {
@@ -177,6 +182,7 @@ roomsRouter.patch("/:code/phase", async (request, response, next) => {
       requiredHostTokenFrom(request.get("x-host-token") ?? undefined),
       optionalPlayerTokenFrom(request.get("authorization") ?? undefined),
     );
+    publishRoomChanged(code);
 
     response.json(snapshot);
   } catch (error) {
@@ -193,6 +199,7 @@ roomsRouter.put("/:code/vote", async (request, response, next) => {
       input,
       requiredPlayerTokenFrom(request.get("authorization") ?? undefined),
     );
+    publishRoomChanged(code);
 
     response.json(vote);
   } catch (error) {
