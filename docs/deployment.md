@@ -89,11 +89,31 @@ pooled `DATABASE_URL` for the migration job. The commands above should receive
 their secrets from the hosting platform's server-side secret store, not from
 checked-in files or shell history.
 
+## Realtime room updates
+
+`GET /api/rooms/:code/events` is a Server-Sent Events stream. Each `room` event
+only says that the room changed; clients then refetch their own snapshot, so no
+player-specific data is pushed. The stream needs no token, sends a heartbeat
+comment every 25 seconds, and allows at most 32 open streams per room.
+
+Change signals are delivered through a process-local event bus. They reach only
+clients connected to the API instance that handled the change. With more than
+one instance, clients on another instance still converge through the web app's
+20-second safety poll, but updates are no longer immediate. Run a single
+instance, or use sticky routing by room code, until the bus is replaced by a
+shared pub/sub channel. The pooled Neon URL cannot be used for Postgres
+`LISTEN`/`NOTIFY`.
+
+The hosting platform and any reverse proxy must allow long-lived HTTP responses
+and must not buffer `text/event-stream`. The API sets `X-Accel-Buffering: no`
+for nginx. Serverless platforms that cut off long responses are not suitable.
+On shutdown the API ends open streams before closing the HTTP server.
+
 ## LLM operating boundary
 
-With `LLM_ENABLED=false`, this API serves preset games and can be deployed as
-multiple instances or serverless instances. No OpenAI API call is made in this
-mode.
+With `LLM_ENABLED=false`, this API serves preset games and makes no OpenAI API
+call. Multiple instances still serve correct data, but see "Realtime room
+updates" above for the effect on update latency.
 
 With `LLM_ENABLED=true`, generation uses a process-local, in-memory queue. Run
 exactly one long-running API instance with replica count `1`; do not perform a
