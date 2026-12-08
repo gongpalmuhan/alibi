@@ -2,7 +2,7 @@ import { RoomCodeSchema, type RedactedScenario, type RoomSnapshot } from "@alibi
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { ApiRequestError, type Credentials } from "../api/client";
+import { api, ApiRequestError, type Credentials } from "../api/client";
 import { CastList, MyCharacterCard } from "../components/CharacterCard";
 import { ClueBoard } from "../components/ClueBoard";
 import { ErrorText } from "../components/ErrorText";
@@ -13,9 +13,9 @@ import { JoinForm } from "../components/JoinForm";
 import { PhaseTrack } from "../components/PhaseTrack";
 import { RevealPanel } from "../components/RevealPanel";
 import { VotePanel } from "../components/VotePanel";
-import { useRoomEvents, useRoomSnapshot } from "../hooks/useRoom";
+import { useRoomAction, useRoomEvents, useRoomSnapshot } from "../hooks/useRoom";
 import { phaseGuides } from "../lib/labels";
-import { clearSession, loadSession } from "../lib/session";
+import { clearSession, isSessionPersistent, loadSession } from "../lib/session";
 
 const CaseFile = ({ scenario }: { scenario: RedactedScenario }) => (
   <section className="panel">
@@ -31,29 +31,65 @@ const CaseFile = ({ scenario }: { scenario: RedactedScenario }) => (
 );
 
 const LobbyStatus = ({
+  code,
+  credentials,
   snapshot,
   myCharacterName,
 }: {
+  code: string;
+  credentials: Credentials;
   snapshot: RoomSnapshot;
   myCharacterName?: string;
-}) => (
-  <section className="panel">
-    <h2 className="panel-title">
-      {snapshot.joinedPlayerCount}/{snapshot.playerCount}명 입장
-    </h2>
-    <div className="seats" aria-hidden="true">
-      {Array.from({ length: snapshot.playerCount }, (_, index) => (
-        <span key={index} className={index < snapshot.joinedPlayerCount ? "seat taken" : "seat"} />
-      ))}
-    </div>
-    {snapshot.me && <p className="muted">내 닉네임: {snapshot.me.nickname}</p>}
-    {myCharacterName && (
-      <p>
-        배정된 역할: <strong>{myCharacterName}</strong>. 게임이 시작되면 대본이 열려요.
-      </p>
-    )}
-  </section>
-);
+}) => {
+  const remove = useRoomAction(code, credentials, (playerId: string) =>
+    api.removePlayer(code, playerId, credentials),
+  );
+  const openSeats = snapshot.playerCount - snapshot.players.length;
+  const confirmRemove = (playerId: string, nickname: string) => {
+    if (window.confirm(`${nickname} 님을 방에서 내보낼까요? 이미 배정한 역할은 다시 배정해야 해요.`)) {
+      remove.mutate(playerId);
+    }
+  };
+
+  return (
+    <section className="panel">
+      <h2 className="panel-title">
+        {snapshot.joinedPlayerCount}/{snapshot.playerCount}명 입장
+      </h2>
+      <ul className="roster">
+        {snapshot.players.map((player) => (
+          <li key={player.id} className="roster-seat taken">
+            <span>
+              {player.nickname}
+              {player.id === snapshot.me?.id && <span className="muted"> (나)</span>}
+            </span>
+            {snapshot.isHost && (
+              <button
+                type="button"
+                className="link-button"
+                disabled={remove.isPending}
+                onClick={() => confirmRemove(player.id, player.nickname)}
+              >
+                내보내기
+              </button>
+            )}
+          </li>
+        ))}
+        {Array.from({ length: Math.max(openSeats, 0) }, (_, index) => (
+          <li key={`open-${index}`} className="roster-seat">
+            <span className="muted">빈 자리</span>
+          </li>
+        ))}
+      </ul>
+      <ErrorText error={remove.error} />
+      {myCharacterName && (
+        <p>
+          배정된 역할: <strong>{myCharacterName}</strong>. 게임이 시작되면 대본이 열려요.
+        </p>
+      )}
+    </section>
+  );
+};
 
 type PhaseContentProps = {
   code: string;
@@ -77,7 +113,12 @@ const PhaseContent = ({ code, credentials, snapshot, scenario }: PhaseContentPro
     case "lobby":
       return (
         <>
-          <LobbyStatus snapshot={snapshot} myCharacterName={myCharacter?.name} />
+          <LobbyStatus
+            code={code}
+            credentials={credentials}
+            snapshot={snapshot}
+            myCharacterName={myCharacter?.name}
+          />
           <CaseFile scenario={scenario} />
           {cast}
         </>
@@ -94,7 +135,7 @@ const PhaseContent = ({ code, credentials, snapshot, scenario }: PhaseContentPro
     case "discussion":
       return (
         <>
-          <ClueBoard clues={scenario.clues} />
+          <ClueBoard clues={scenario.clues} phase={snapshot.phase} />
           {myCard}
           {cast}
           <CaseFile scenario={scenario} />
@@ -109,7 +150,7 @@ const PhaseContent = ({ code, credentials, snapshot, scenario }: PhaseContentPro
             snapshot={snapshot}
             characters={scenario.characters}
           />
-          <ClueBoard clues={scenario.clues} />
+          <ClueBoard clues={scenario.clues} phase={snapshot.phase} />
           {myCard}
         </>
       );
@@ -117,7 +158,7 @@ const PhaseContent = ({ code, credentials, snapshot, scenario }: PhaseContentPro
       return (
         <>
           <RevealPanel snapshot={snapshot} scenario={scenario} />
-          <ClueBoard clues={scenario.clues} />
+          <ClueBoard clues={scenario.clues} phase={snapshot.phase} />
         </>
       );
   }
@@ -169,6 +210,12 @@ export const RoomPage = () => {
         </Link>
         <InviteCode code={code} />
       </header>
+
+      {(session.playerToken || session.hostToken) && !isSessionPersistent() && (
+        <p className="notice" role="status">
+          이 브라우저는 참가 정보를 저장하지 못해요. 새로 고치거나 탭을 닫으면 자리를 잃으니 이 탭을 유지해 주세요.
+        </p>
+      )}
 
       {room.isPending && <p className="muted center">방 정보를 불러오는 중…</p>}
 
