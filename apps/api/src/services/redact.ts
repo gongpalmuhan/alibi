@@ -53,7 +53,8 @@ export const redactScenarioFor = (
 
   const clues = scenario.clues
     .filter((clue) => phaseOrder[clue.revealPhase] <= phaseOrder[phase])
-    .map(({ pointsTo: _pointsTo, ...clue }) => clue);
+    // Allow-list: a field added to the source clue stays server-side until listed here.
+    .map(({ id, title, content, revealPhase }) => ({ id, title, content, revealPhase }));
 
   return {
     id: scenario.id,
