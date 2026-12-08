@@ -1,9 +1,10 @@
 import type { RedactedCharacter, RoomSnapshot } from "@alibi/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api, type Credentials } from "../api/client";
 import { roomQueryKey } from "../hooks/useRoom";
+import { loadSession, saveSession } from "../lib/session";
 import { ErrorText } from "./ErrorText";
 
 type VotePanelProps = {
@@ -15,16 +16,51 @@ type VotePanelProps = {
 
 export const VotePanel = ({ code, credentials, snapshot, characters }: VotePanelProps) => {
   const queryClient = useQueryClient();
-  // The snapshot only says whether I voted, not for whom, so remember my last choice here.
-  const [votedFor, setVotedFor] = useState<string>();
+  const queryKey = roomQueryKey(code, credentials);
+  // The snapshot only says whether I voted, not for whom, so the choice is kept in this browser.
+  const [votedFor, setVotedFor] = useState<string | undefined>(() =>
+    snapshot.me?.hasVoted ? loadSession(code).votedFor : undefined,
+  );
+  // The last choice the server accepted; a refused vote rolls the screen back to it.
+  const confirmedChoice = useRef(votedFor);
 
+  // A vote can be changed until reveal and the server keeps the last one, so show the choice
+  // at once and roll back only if the server refuses. Votes run one at a time (same scope),
+  // so a quick change of mind is never overtaken by the earlier request.
   const vote = useMutation({
+    scope: { id: `vote:${code}` },
     mutationFn: (targetCharacterId: string) =>
       api.castVote(code, targetCharacterId, credentials),
-    onSuccess: (result) => {
-      setVotedFor(result.targetCharacterId);
-      void queryClient.invalidateQueries({ queryKey: roomQueryKey(code, credentials) });
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey });
+      const previousSnapshot = queryClient.getQueryData<RoomSnapshot>(queryKey);
+      if (previousSnapshot?.me && !previousSnapshot.me.hasVoted) {
+        queryClient.setQueryData<RoomSnapshot>(queryKey, {
+          ...previousSnapshot,
+          me: { ...previousSnapshot.me, hasVoted: true },
+          ...(previousSnapshot.voteProgress
+            ? {
+                voteProgress: {
+                  ...previousSnapshot.voteProgress,
+                  submittedCount: previousSnapshot.voteProgress.submittedCount + 1,
+                },
+              }
+            : {}),
+        });
+      }
+      return { previousSnapshot };
     },
+    onError: (_error, _target, context) => {
+      setVotedFor(confirmedChoice.current);
+      if (context?.previousSnapshot) {
+        queryClient.setQueryData(queryKey, context.previousSnapshot);
+      }
+    },
+    onSuccess: (result) => {
+      confirmedChoice.current = result.targetCharacterId;
+      saveSession(code, { votedFor: result.targetCharacterId });
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 
   const canVote = Boolean(credentials.playerToken && snapshot.me?.characterId);
@@ -46,9 +82,13 @@ export const VotePanel = ({ code, credentials, snapshot, characters }: VotePanel
             <button
               type="button"
               className={votedFor === character.id ? "vote-option chosen" : "vote-option"}
-              disabled={!canVote || vote.isPending}
+              disabled={!canVote}
               aria-pressed={votedFor === character.id}
-              onClick={() => vote.mutate(character.id)}
+              onClick={() => {
+                // Show the choice immediately; the request follows in order.
+                setVotedFor(character.id);
+                vote.mutate(character.id);
+              }}
             >
               <strong>{character.name}</strong>
               <span className="muted">
