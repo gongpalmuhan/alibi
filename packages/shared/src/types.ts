@@ -16,6 +16,7 @@ import type {
   PhaseSchema,
   PlayerCountSchema,
   RoomCodeSchema,
+  RoomRosterEntrySchema,
   RoomSnapshotPlayerSchema,
   RoomSnapshotSchema,
   RedactedCharacterSchema,
@@ -59,6 +60,7 @@ export type ScenarioLibraryItem = z.infer<typeof ScenarioLibraryItemSchema>;
 export type RedactedCharacter = z.infer<typeof RedactedCharacterSchema>;
 export type RedactedClue = z.infer<typeof RedactedClueSchema>;
 export type RedactedScenario = z.infer<typeof RedactedScenarioSchema>;
+export type RoomRosterEntry = z.infer<typeof RoomRosterEntrySchema>;
 export type RoomSnapshotPlayer = z.infer<typeof RoomSnapshotPlayerSchema>;
 export type VoteProgress = z.infer<typeof VoteProgressSchema>;
 export type VoteResult = z.infer<typeof VoteResultSchema>;

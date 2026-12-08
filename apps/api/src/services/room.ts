@@ -7,6 +7,7 @@ import {
   type CreateRoomInput,
   type JoinRoomInput,
   type Phase,
+  type RoomRosterEntry,
   type RoomSnapshot,
   type RoomSnapshotPlayer,
   type Scenario,
@@ -15,6 +16,8 @@ import {
   type VoteResult,
 } from "../../../../packages/shared/src";
 import { randomInt } from "node:crypto";
+
+import type { Prisma } from "../../generated/prisma/client";
 
 import { ApiError } from "../lib/errors";
 import { getPrisma } from "../lib/prisma";
@@ -56,10 +59,20 @@ const parseStoredScenario = (data: unknown): Scenario => {
   }
 };
 
+type RosterClient = Pick<Prisma.TransactionClient, "player">;
+
+/** Seated players in join order; nicknames only, never characters. */
+const rosterOf = (client: RosterClient, roomId: string): Promise<RoomRosterEntry[]> =>
+  client.player.findMany({
+    where: { roomId },
+    orderBy: [{ joinedAt: "asc" }],
+    select: { id: true, nickname: true },
+  });
+
 const toSnapshot = (
   room: SnapshotRoom,
   scenario: Scenario | null,
-  joinedPlayerCount: number,
+  roster: RoomRosterEntry[],
   player: RoomSnapshotPlayer | null,
   isHost: boolean,
   voteProgress?: VoteProgress,
@@ -68,7 +81,9 @@ const toSnapshot = (
   code: room.code,
   theme: room.theme,
   playerCount: room.playerCount as 4 | 5 | 6,
-  joinedPlayerCount,
+  joinedPlayerCount: roster.length,
+  // Allow-list: roster entries never carry characters, whatever the query selected.
+  players: roster.map(({ id, nickname }) => ({ id, nickname })),
   phase: room.phase,
   generationStatus: room.generationStatus,
   generation: {
@@ -242,7 +257,7 @@ export const createRoom = async (
       });
 
       return {
-        room: toSnapshot(room, scenario, 0, null, true),
+        room: toSnapshot(room, scenario, [], null, true),
         hostToken,
       };
     } catch (error) {
@@ -297,7 +312,7 @@ export const createRoomFromScenario = async (
           generationError: true,
         },
       });
-      return { room: toSnapshot(room, scenario, 0, null, true), hostToken };
+      return { room: toSnapshot(room, scenario, [], null, true), hostToken };
     } catch (error) {
       if (isPrismaCode(error, "P2002")) {
         continue;
@@ -402,7 +417,7 @@ export const joinRoom = async (
             snapshot: toSnapshot(
               room,
               scenario,
-              joinedPlayerCount + 1,
+              await rosterOf(transaction, room.id),
               { ...player, hasVoted: false },
               false,
             ),
@@ -534,7 +549,13 @@ export const assignCharacters = async (
         requestingPlayer = { ...player, hasVoted: false };
       }
 
-          return toSnapshot(room, scenario, players.length, requestingPlayer, true);
+          return toSnapshot(
+            room,
+            scenario,
+            players.map(({ id, nickname }) => ({ id, nickname })),
+            requestingPlayer,
+            true,
+          );
         },
         { isolationLevel: "Serializable" },
       ),
@@ -614,7 +635,9 @@ export const changeRoomPhase = async (
           transaction.player.count({ where: { roomId: room.id } }),
         ]);
 
-        if (submittedCount !== totalCount) {
+        // The host may skip players who never vote, but a reveal needs at least one real vote.
+        const votingComplete = submittedCount === totalCount;
+        if (!votingComplete && !(input.skipMissingVotes && submittedCount > 0)) {
           throw new ApiError(
             409,
             "VOTING_INCOMPLETE",
@@ -685,7 +708,7 @@ export const changeRoomPhase = async (
           return toSnapshot(
             updatedRoom,
             scenario,
-            await transaction.player.count({ where: { roomId: room.id } }),
+            await rosterOf(transaction, room.id),
             requestingPlayer,
             true,
             voteProgress,
@@ -826,7 +849,10 @@ export const getRoomSnapshot = async (
       generationError: true,
       hostTokenHash: true,
       scenario: { select: { data: true } },
-      _count: { select: { players: true } },
+      players: {
+        orderBy: [{ joinedAt: "asc" }],
+        select: { id: true, nickname: true },
+      },
     },
   });
 
@@ -866,7 +892,7 @@ export const getRoomSnapshot = async (
   }
 
   if (!room.scenario || room.generationStatus !== "ready") {
-    return toSnapshot(room, null, room._count.players, player, isHost);
+    return toSnapshot(room, null, room.players, player, isHost);
   }
 
   const scenario = parseStoredScenario(room.scenario.data);
@@ -874,7 +900,7 @@ export const getRoomSnapshot = async (
     isHost && isVotingOrLater(room.phase)
       ? {
           submittedCount: await prisma.vote.count({ where: { roomId: room.id } }),
-          totalCount: room._count.players,
+          totalCount: room.players.length,
         }
       : undefined;
   const voteResults =
@@ -891,10 +917,101 @@ export const getRoomSnapshot = async (
   return toSnapshot(
     room,
     scenario,
-    room._count.players,
+    room.players,
     player,
     isHost,
     voteProgress,
     voteResults,
+  );
+};
+
+/**
+ * Lets the host free a seat in the lobby, e.g. for someone who left or never
+ * showed up, so the room can still fill and start. Removing a player after
+ * characters were dealt clears every assignment: the host deals again once
+ * the seat is filled.
+ */
+export const removePlayer = async (
+  code: string,
+  playerId: string,
+  hostToken: string,
+  playerToken?: string,
+): Promise<RoomSnapshot> => {
+  const prisma = getPrisma();
+
+  return withSerializableTransactionRetry(
+    () =>
+      prisma.$transaction(
+        async (transaction) => {
+          const room = await transaction.room.findUnique({
+            where: { code },
+            select: {
+              id: true,
+              code: true,
+              theme: true,
+              playerCount: true,
+              phase: true,
+              generationStatus: true,
+              generationStep: true,
+              generationError: true,
+              hostTokenHash: true,
+              scenario: { select: { data: true } },
+            },
+          });
+
+          if (!room) {
+            throw new ApiError(404, "NOT_FOUND", "Room not found.");
+          }
+
+          assertHostToken(room.hostTokenHash, hostToken);
+
+          if (room.phase !== "lobby") {
+            throw new ApiError(
+              409,
+              "INVALID_PHASE_TRANSITION",
+              "Players can only be removed while the room is in the lobby.",
+            );
+          }
+
+          const removed = await transaction.player.deleteMany({
+            where: { id: playerId, roomId: room.id },
+          });
+          if (removed.count !== 1) {
+            throw new ApiError(404, "NOT_FOUND", "Player not found.");
+          }
+
+          await transaction.player.updateMany({
+            where: { roomId: room.id, characterId: { not: null } },
+            data: { characterId: null },
+          });
+
+          let requestingPlayer: RoomSnapshotPlayer | null = null;
+          if (playerToken) {
+            const player = await transaction.player.findFirst({
+              where: { roomId: room.id, sessionTokenHash: hashToken(playerToken) },
+              select: { id: true, nickname: true, characterId: true },
+            });
+            if (!player) {
+              throw new ApiError(401, "UNAUTHORIZED", "Player token is invalid.");
+            }
+            requestingPlayer = { ...player, hasVoted: false };
+          }
+
+          const scenario =
+            room.scenario && room.generationStatus === "ready"
+              ? parseStoredScenario(room.scenario.data)
+              : null;
+
+          return toSnapshot(
+            room,
+            scenario,
+            await rosterOf(transaction, room.id),
+            requestingPlayer,
+            true,
+          );
+        },
+        { isolationLevel: "Serializable" },
+      ),
+    "Unable to remove the player.",
   );
 };

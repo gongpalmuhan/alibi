@@ -75,6 +75,8 @@ export const JoinRoomInputSchema = z
 export const ChangePhaseInputSchema = z
   .object({
     phase: PhaseSchema,
+    /** Host override for voting -> reveal when some players never vote (left, phone died). */
+    skipMissingVotes: z.literal(true).optional(),
   })
   .strict();
 
@@ -257,6 +259,12 @@ export const RoomSnapshotPlayerSchema = z.object({
   hasVoted: z.boolean(),
 });
 
+/** Public roster entry: who is seated. Characters stay hidden until reveal. */
+export const RoomRosterEntrySchema = z.object({
+  id: NonEmptyStringSchema,
+  nickname: NicknameSchema,
+});
+
 export const VoteProgressSchema = z.object({
   submittedCount: z.number().int().nonnegative(),
   totalCount: z.number().int().nonnegative(),
@@ -272,6 +280,7 @@ export const RoomSnapshotSchema = z.object({
   theme: NonEmptyStringSchema,
   playerCount: PlayerCountSchema,
   joinedPlayerCount: z.number().int().nonnegative(),
+  players: z.array(RoomRosterEntrySchema),
   phase: PhaseSchema,
   // Retained for existing clients. New clients should use `generation`.
   generationStatus: GenerationStatusSchema,

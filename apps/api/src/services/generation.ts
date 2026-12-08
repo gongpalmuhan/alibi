@@ -106,6 +106,8 @@ const createQueuedRoomSnapshot = (room: {
   theme: room.theme,
   playerCount: room.playerCount as 4 | 5 | 6,
   joinedPlayerCount: 0,
+  // Nobody can join until the scenario is ready.
+  players: [],
   phase: room.phase,
   generationStatus: "queued",
   generation: { status: "queued", step: null, errorCode: null },
@@ -487,7 +489,7 @@ export const selectFallbackScenario = async (
         phase: true,
         generationStatus: true,
         hostTokenHash: true,
-        _count: { select: { players: true } },
+        players: { orderBy: [{ joinedAt: "asc" }], select: { id: true, nickname: true } },
       },
     });
     if (!room) throw new ApiError(404, "NOT_FOUND", "Room not found.");
@@ -543,7 +545,8 @@ export const selectFallbackScenario = async (
       code: updated.code,
       theme: updated.theme,
       playerCount: updated.playerCount as 4 | 5 | 6,
-      joinedPlayerCount: room._count.players,
+      joinedPlayerCount: room.players.length,
+      players: room.players,
       phase: updated.phase,
       generationStatus: "ready",
       generation: { status: "ready", step: null, errorCode: null },
