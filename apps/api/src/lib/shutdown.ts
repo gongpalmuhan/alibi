@@ -1,4 +1,5 @@
 import { disconnectPrisma } from "./prisma";
+import { roomEvents } from "./roomEvents";
 
 type ClosableHttpServer = {
   close: (callback: (error?: Error) => void) => unknown;
@@ -7,6 +8,7 @@ type ClosableHttpServer = {
 type ShutdownDependencies = {
   server: ClosableHttpServer;
   disconnect?: () => Promise<void>;
+  closeStreams?: () => void;
 };
 
 const closeHttpServer = (server: ClosableHttpServer): Promise<void> =>
@@ -21,6 +23,7 @@ const closeHttpServer = (server: ClosableHttpServer): Promise<void> =>
 export const createGracefulShutdown = ({
   server,
   disconnect = disconnectPrisma,
+  closeStreams = () => roomEvents.closeAll(),
 }: ShutdownDependencies): (() => Promise<void>) => {
   let shutdownPromise: Promise<void> | undefined;
 
@@ -29,8 +32,12 @@ export const createGracefulShutdown = ({
       shutdownPromise = (async () => {
         console.info("API server shutdown started");
 
+        // Open event streams never become idle, so end them or close() would wait forever.
+        const httpClosed = closeHttpServer(server);
+        closeStreams();
+
         try {
-          await closeHttpServer(server);
+          await httpClosed;
         } catch {
           process.exitCode = 1;
           console.error("API server HTTP shutdown failed");
