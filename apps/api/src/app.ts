@@ -4,14 +4,19 @@ import express from "express";
 import { clientOrigin } from "./lib/env";
 import { checkDatabaseReady } from "./lib/prisma";
 import { errorHandler, notFoundHandler } from "./middleware/error";
+import { createRoomEventsRouter, type RoomEventStreamOptions } from "./routes/roomEvents";
 import { roomsRouter } from "./routes/rooms";
 import { scenariosRouter } from "./routes/scenarios";
 
 type AppOptions = {
   checkReadiness?: () => Promise<void>;
+  roomEventStream?: RoomEventStreamOptions;
 };
 
-export const createApp = ({ checkReadiness = checkDatabaseReady }: AppOptions = {}) => {
+export const createApp = ({
+  checkReadiness = checkDatabaseReady,
+  roomEventStream,
+}: AppOptions = {}) => {
   const app = express();
 
   app.disable("x-powered-by");
@@ -31,6 +36,7 @@ export const createApp = ({ checkReadiness = checkDatabaseReady }: AppOptions = 
     }
   });
 
+  app.use("/api/rooms", createRoomEventsRouter(roomEventStream));
   app.use("/api/rooms", roomsRouter);
   app.use("/api/scenarios", scenariosRouter);
   app.use(notFoundHandler);
