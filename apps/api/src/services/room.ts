@@ -803,6 +803,11 @@ export const castVote = async (
   throw new ApiError(500, "INTERNAL_ERROR", "Unable to cast vote.");
 };
 
+export const roomExists = async (code: string): Promise<boolean> => {
+  const room = await getPrisma().room.findUnique({ where: { code }, select: { id: true } });
+  return room !== null;
+};
+
 export const getRoomSnapshot = async (
   code: string,
   options: GetRoomOptions,
