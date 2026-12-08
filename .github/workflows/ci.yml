@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Prisma config needs a DIRECT_URL to resolve; generate never connects to it.
+      - run: pnpm --filter @alibi/api run prisma:generate
+        env:
+          DIRECT_URL: postgresql://localhost/placeholder
+      - run: pnpm build
+      - run: pnpm test
+      - run: pnpm check:bundle
