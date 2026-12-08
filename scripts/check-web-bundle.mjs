@@ -26,6 +26,12 @@ try {
   process.exit(1);
 }
 
+if (!files.some((file) => file.endsWith(".js"))) {
+  // An empty or partial build would otherwise pass vacuously.
+  console.error("apps/web/dist has no JavaScript files. Run the web build first.");
+  process.exit(1);
+}
+
 const violations = files.flatMap((file) => {
   const content = readFileSync(file, "utf8");
   return forbidden.filter((pattern) => pattern.test(content)).map((pattern) => `${file}: ${pattern}`);
