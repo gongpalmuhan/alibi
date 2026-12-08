@@ -24,20 +24,24 @@ export const RevealPanel = ({
 
   return (
     <>
-      <section className="panel verdict">
-        <p className="eyebrow">범인은</p>
-        <h2 className="title">{nameOf(truth.culpritId)}</h2>
-        <p className={caught ? "outcome win" : "outcome lose"}>
-          {caught ? "탐정들이 범인을 잡았어요!" : "범인이 빠져나갔어요."}
-        </p>
-        <h3 className="section-title">동기</h3>
-        <p>{truth.motive}</p>
-        <h3 className="section-title">수법</h3>
-        <p>{truth.method}</p>
+      {/* Staged in CSS: a held beat on "범인은…", an impact frame on the name, then the story. */}
+      <section className="panel verdict staged">
+        <div className="impact-flash" aria-hidden="true" />
+        <p className="eyebrow">범인은…</p>
+        <h2 className="title culprit-name">{nameOf(truth.culpritId)}</h2>
+        <div className="after-impact">
+          <p className={caught ? "outcome win" : "outcome lose"}>
+            {caught ? "탐정들이 범인을 잡았어요!" : "범인이 빠져나갔어요."}
+          </p>
+          <h3 className="section-title">동기</h3>
+          <p>{truth.motive}</p>
+          <h3 className="section-title">수법</h3>
+          <p>{truth.method}</p>
+        </div>
       </section>
 
       {results.length > 0 && (
-        <section className="panel">
+        <section className="panel after-impact">
           <h2 className="panel-title">투표 결과</h2>
           <ul className="vote-results">
             {results.map((result) => (
@@ -56,7 +60,7 @@ export const RevealPanel = ({
         </section>
       )}
 
-      <section className="panel">
+      <section className="panel after-impact">
         <h2 className="panel-title">그날 밤의 타임라인</h2>
         <ol className="timeline">
           {truth.timeline.map((entry, index) => (
