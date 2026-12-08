@@ -6,14 +6,23 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
-const sourceFiles = (directory: string): string[] =>
+const collectSourceFiles = (directory: string): string[] =>
   readdirSync(directory).flatMap((entry) => {
     const path = join(directory, entry);
     if (statSync(path).isDirectory()) {
-      return entry === "node_modules" || entry === "__tests__" ? [] : sourceFiles(path);
+      return entry === "node_modules" || entry === "__tests__" ? [] : collectSourceFiles(path);
     }
     return /\.(ts|tsx)$/.test(entry) ? [path] : [];
   });
+
+/** Source files under a directory; fails instead of passing vacuously when none are found. */
+const sourceFiles = (directory: string): string[] => {
+  const files = collectSourceFiles(directory);
+  if (files.length === 0) {
+    throw new Error(`No source files found under ${relative(repoRoot, directory)}; the check would pass vacuously.`);
+  }
+  return files;
+};
 
 const read = (path: string): string => readFileSync(path, "utf8");
 const importsOf = (source: string): string[] =>
