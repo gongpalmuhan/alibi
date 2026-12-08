@@ -26,6 +26,7 @@ export type Credentials = {
 type RequestOptions = {
   body?: unknown;
   credentials?: Credentials;
+  signal?: AbortSignal;
 };
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -48,9 +49,9 @@ const headersFor = (credentials: Credentials | undefined, hasBody: boolean): Hea
 };
 
 const request = async <T>(
-  method: "GET" | "POST" | "PUT" | "PATCH",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
-  { body, credentials }: RequestOptions = {},
+  { body, credentials, signal }: RequestOptions = {},
 ): Promise<T> => {
   let response: Response;
   try {
@@ -58,8 +59,12 @@ const request = async <T>(
       method,
       headers: headersFor(credentials, body !== undefined),
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
     throw new ApiRequestError(0, "NETWORK_ERROR", "The API could not be reached.");
   }
 
@@ -95,17 +100,29 @@ export const api = {
   joinRoom: (code: string, nickname: string) =>
     request<JoinedRoom>("POST", `${roomPath(code)}/players`, { body: { nickname } }),
 
-  getRoom: (code: string, credentials: Credentials) =>
-    request<RoomSnapshot>("GET", roomPath(code), { credentials }),
+  getRoom: (code: string, credentials: Credentials, signal?: AbortSignal) =>
+    request<RoomSnapshot>("GET", roomPath(code), { credentials, signal }),
 
   assignCharacters: (code: string, credentials: Credentials) =>
     request<RoomSnapshot>("POST", `${roomPath(code)}/assignments`, { credentials }),
 
-  changePhase: (code: string, phase: Phase, credentials: Credentials) =>
+  changePhase: (
+    code: string,
+    phase: Phase,
+    credentials: Credentials,
+    options: { skipMissingVotes?: true } = {},
+  ) =>
     request<RoomSnapshot>("PATCH", `${roomPath(code)}/phase`, {
-      body: { phase },
+      body: { phase, ...options },
       credentials,
     }),
+
+  removePlayer: (code: string, playerId: string, credentials: Credentials) =>
+    request<RoomSnapshot>(
+      "DELETE",
+      `${roomPath(code)}/players/${encodeURIComponent(playerId)}`,
+      { credentials },
+    ),
 
   castVote: (code: string, targetCharacterId: string, credentials: Credentials) =>
     request<CastVoteResponse>("PUT", `${roomPath(code)}/vote`, {
