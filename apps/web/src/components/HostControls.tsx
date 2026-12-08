@@ -18,13 +18,16 @@ export const HostControls = ({ code, credentials, snapshot }: HostControlsProps)
   const advance = useRoomAction(code, credentials, (phase: Phase) =>
     api.changePhase(code, phase, credentials),
   );
+  const revealWithoutMissing = useRoomAction(code, credentials, () =>
+    api.changePhase(code, "reveal", credentials, { skipMissingVotes: true }),
+  );
 
   const nextPhase = nextPhaseOf(snapshot.phase);
   if (!nextPhase || snapshot.generation.status !== "ready") {
     return null;
   }
 
-  const isPending = assign.isPending || advance.isPending;
+  const isPending = assign.isPending || advance.isPending || revealWithoutMissing.isPending;
   const roomIsFull = snapshot.joinedPlayerCount >= snapshot.playerCount;
   const isAssigned = Boolean(snapshot.me?.characterId);
   const progress = snapshot.voteProgress;
@@ -53,21 +56,41 @@ export const HostControls = ({ code, credentials, snapshot }: HostControlsProps)
     };
   }
 
+  // A player who left or whose phone died must not stall the game forever.
+  const canSkipMissingVotes =
+    snapshot.phase === "voting" &&
+    !votingComplete &&
+    progress !== undefined &&
+    progress.submittedCount > 0;
+  const skipMissingVotes = () => {
+    const missing = progress ? progress.totalCount - progress.submittedCount : 0;
+    if (window.confirm(`아직 ${missing}명이 투표하지 않았어요. 그 표는 빼고 진실을 공개할까요?`)) {
+      revealWithoutMissing.mutate(undefined);
+    }
+  };
+
   return (
     <section className="host-bar" aria-label="진행자 도구">
       <div>
         <p className="eyebrow">진행자</p>
         {action.blockedReason && <p className="muted">{action.blockedReason}</p>}
-        <ErrorText error={assign.error ?? advance.error} />
+        <ErrorText error={assign.error ?? advance.error ?? revealWithoutMissing.error} />
       </div>
-      <button
-        type="button"
-        className="button primary"
-        disabled={Boolean(action.blockedReason) || isPending}
-        onClick={action.run}
-      >
-        {isPending ? "처리 중…" : action.label}
-      </button>
+      <div className="host-actions">
+        {canSkipMissingVotes && (
+          <button type="button" className="button" disabled={isPending} onClick={skipMissingVotes}>
+            미투표자 빼고 공개
+          </button>
+        )}
+        <button
+          type="button"
+          className="button primary"
+          disabled={Boolean(action.blockedReason) || isPending}
+          onClick={action.run}
+        >
+          {isPending ? "처리 중…" : action.label}
+        </button>
+      </div>
     </section>
   );
 };
