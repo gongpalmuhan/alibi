@@ -24,7 +24,8 @@ export const useRoomSnapshot = (
 ) =>
   useQuery({
     queryKey: roomQueryKey(code, credentials),
-    queryFn: () => api.getRoom(code, credentials),
+    // Passing the signal lets cancelQueries abort a fetch that would return stale data.
+    queryFn: ({ signal }) => api.getRoom(code, credentials, signal),
     enabled,
     refetchInterval: (query) =>
       query.state.data?.phase === "reveal" || query.state.error
@@ -83,10 +84,15 @@ export const useRoomAction = <TVariables>(
   action: (variables: TVariables) => Promise<RoomSnapshot>,
 ) => {
   const queryClient = useQueryClient();
+  const queryKey = roomQueryKey(code, credentials);
   return useMutation({
     mutationFn: action,
-    onSuccess: (snapshot) => {
-      queryClient.setQueryData(roomQueryKey(code, credentials), snapshot);
+    // A poll or event-triggered refetch started before this action would resolve with the
+    // old room state and overwrite the fresh snapshot below, so abort it first.
+    onMutate: () => queryClient.cancelQueries({ queryKey }),
+    onSuccess: async (snapshot) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, snapshot);
     },
   });
 };
