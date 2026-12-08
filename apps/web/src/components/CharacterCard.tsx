@@ -16,22 +16,23 @@ export const MyCharacterCard = ({ character }: { character: RedactedCharacter })
       <p className="muted">게임이 시작되면 대본이 열려요.</p>
     )}
 
-    {character.secret && (
-      <details className="secret">
-        <summary>비밀 보기</summary>
-        <p>{character.secret}</p>
-      </details>
-    )}
-
+    {/* Script first; objectives and the secret unfold on demand so the first read stays focused. */}
     {character.objectives && (
-      <>
-        <h3 className="section-title">목표</h3>
+      <details className="secret">
+        <summary>내 목표 보기 ({character.objectives.length}개)</summary>
         <ul className="objectives">
           {character.objectives.map((objective) => (
             <li key={objective}>{objective}</li>
           ))}
         </ul>
-      </>
+      </details>
+    )}
+
+    {character.secret && (
+      <details className="secret">
+        <summary>비밀 보기</summary>
+        <p>{character.secret}</p>
+      </details>
     )}
   </article>
 );
