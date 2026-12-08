@@ -9,6 +9,7 @@ import {
   SelectRoomScenarioInputSchema,
 } from "../../../../packages/shared/src";
 import { Router } from "express";
+import { z } from "zod";
 
 import { ApiError } from "../lib/errors";
 import { publishRoomChanged } from "../lib/roomEvents";
@@ -20,6 +21,7 @@ import {
   createRoomFromScenario,
   getRoomSnapshot,
   joinRoom,
+  removePlayer,
 } from "../services/room";
 import {
   assertGenerationAuthorized,
@@ -29,6 +31,8 @@ import {
 } from "../services/generation";
 
 const roomsRouter = Router();
+
+const PlayerIdSchema = z.string().trim().min(1).max(64);
 
 const parseOrThrow = <T>(
   result:
@@ -151,6 +155,24 @@ roomsRouter.post("/:code/players", async (request, response, next) => {
     publishRoomChanged(code);
 
     response.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+roomsRouter.delete("/:code/players/:playerId", async (request, response, next) => {
+  try {
+    const code = roomCodeFrom(request.params.code);
+    const playerId = parseOrThrow(PlayerIdSchema.safeParse(request.params.playerId));
+    const snapshot = await removePlayer(
+      code,
+      playerId,
+      requiredHostTokenFrom(request.get("x-host-token") ?? undefined),
+      optionalPlayerTokenFrom(request.get("authorization") ?? undefined),
+    );
+    publishRoomChanged(code);
+
+    response.json(snapshot);
   } catch (error) {
     next(error);
   }
