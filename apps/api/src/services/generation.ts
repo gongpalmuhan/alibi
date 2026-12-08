@@ -16,6 +16,7 @@ import {
 } from "../lib/env";
 import { ApiError } from "../lib/errors";
 import { getPrisma } from "../lib/prisma";
+import { publishRoomChanged } from "../lib/roomEvents";
 import { createRoomCode } from "../lib/roomCode";
 import { createToken, hashToken, tokenHashesMatch } from "../lib/token";
 import { generateScenario, PipelineGenerationError, type PipelineStep } from "../llm/pipeline";
@@ -356,10 +357,12 @@ const processGeneration = async ({ roomId, attemptId }: QueuedGeneration): Promi
   const prisma = getPrisma();
   const room = await prisma.room.findUnique({
     where: { id: roomId },
-    select: { theme: true, playerCount: true },
+    select: { code: true, theme: true, playerCount: true },
   });
+  if (room) publishRoomChanged(room.code);
   if (!room || !openAiApiKey || (room.playerCount !== 4 && room.playerCount !== 5 && room.playerCount !== 6)) {
     await settleAttempt({ roomId, attemptId, status: "failed", errorCode: "LLM_CONFIGURATION_INVALID" });
+    if (room) publishRoomChanged(room.code);
     return;
   }
 
@@ -369,7 +372,10 @@ const processGeneration = async ({ roomId, attemptId }: QueuedGeneration): Promi
       theme: room.theme,
       playerCount: room.playerCount,
       scenarioId,
-      onStep: (step) => updateStep(attemptId, roomId, step),
+      onStep: async (step) => {
+        await updateStep(attemptId, roomId, step);
+        publishRoomChanged(room.code);
+      },
       onUsage: (usage) => recordUsage(attemptId, usage),
       runProvider: (operation) => generationQueue.runModelCall(operation),
     });
@@ -388,6 +394,8 @@ const processGeneration = async ({ roomId, attemptId }: QueuedGeneration): Promi
       errorCode: pipelineError?.code ?? "GENERATION_FAILED",
       chargeReservedAmount: !pipelineError?.usageIsKnown,
     });
+  } finally {
+    publishRoomChanged(room.code);
   }
 };
 
