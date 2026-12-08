@@ -89,11 +89,16 @@ describe("graceful shutdown", () => {
     const disconnect = vi.fn(async () => {
       events.push("disconnect");
     });
-    const shutdown = createGracefulShutdown({ server, disconnect });
+    const closeStreams = vi.fn(() => {
+      events.push("close-streams");
+    });
+    const shutdown = createGracefulShutdown({ server, disconnect, closeStreams });
 
     await Promise.all([shutdown(), shutdown(), shutdown()]);
 
     expect(disconnect).toHaveBeenCalledTimes(1);
-    expect(events).toEqual(["close", "disconnect"]);
+    expect(closeStreams).toHaveBeenCalledTimes(1);
+    // Intake stops first; open event streams are then ended so close() can finish.
+    expect(events).toEqual(["close", "close-streams", "disconnect"]);
   });
 });
