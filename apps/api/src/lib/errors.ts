@@ -17,6 +17,7 @@ export type ApiErrorCode =
   | "RETRY_LIMIT_EXCEEDED"
   | "SCENARIO_PLAYER_COUNT_MISMATCH"
   | "LLM_CONFIGURATION_INVALID"
+  | "TOO_MANY_SUBSCRIBERS"
   | "INTERNAL_ERROR";
 
 export class ApiError extends Error {
